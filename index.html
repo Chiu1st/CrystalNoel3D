@@ -1748,8 +1748,8 @@
   applyTitleConfig();
 
   function updateCalligraphy(t) {
-    const startT = 5.55;
-    const dur = 1.95;
+    const startT = 5.20;
+    const dur = 1.05;
     if (t < startT) {
       calWrap.style.opacity = '0';
       subLine.classList.remove('visible');
@@ -2015,15 +2015,17 @@
   // 13. MAIN RENDER LOOP
   // =========================================================================
   function renderFrame(t) {
-    // Smoothly interpolate active theme colors
-    const th = THEMES[state.themeIdx];
-    const themeRate = state.manualTime ? 1.0 : 0.06;
-    for (let k = 0; k < 3; k++) {
-      state.curPrimary[k] = lerp(state.curPrimary[k], th.primary[k], themeRate);
-      state.curSecondary[k] = lerp(state.curSecondary[k], th.secondary[k], themeRate);
-      state.curHighlight[k] = lerp(state.curHighlight[k], th.highlight[k], themeRate);
-      state.curBgTop[k] = lerp(state.curBgTop[k], th.bgTop[k], themeRate);
-      state.curBgBot[k] = lerp(state.curBgBot[k], th.bgBottom[k], themeRate);
+    // Smoothly interpolate active theme colors (unless manually blended for 60fps capture)
+    if (!state.customBlend) {
+      const th = THEMES[state.themeIdx];
+      const themeRate = state.manualTime ? 1.0 : 0.06;
+      for (let k = 0; k < 3; k++) {
+        state.curPrimary[k] = lerp(state.curPrimary[k], th.primary[k], themeRate);
+        state.curSecondary[k] = lerp(state.curSecondary[k], th.secondary[k], themeRate);
+        state.curHighlight[k] = lerp(state.curHighlight[k], th.highlight[k], themeRate);
+        state.curBgTop[k] = lerp(state.curBgTop[k], th.bgTop[k], themeRate);
+        state.curBgBot[k] = lerp(state.curBgBot[k], th.bgBottom[k], themeRate);
+      }
     }
 
     // Audio choreography triggers (only in live playback)
@@ -2684,10 +2686,40 @@
   // Deterministic QA / Recording API hook
   window.__NOEL_API__ = {
     setTime(sec) { state.manualTime = true; state.time = sec; renderFrame(sec); },
-    setTheme(idx) { selectTheme(idx); renderFrame(state.time); },
-    setGalaxy(v) { state.galaxyTarget = v; state.galaxyMix = v; renderFrame(state.time); },
+    setTheme(idx) { state.customBlend = false; selectTheme(idx); renderFrame(state.time); },
+    setThemeBlend(i1, i2, mix) {
+      state.customBlend = true;
+      const a = THEMES[i1], b = THEMES[i2], m = clamp(mix, 0, 1);
+      state.themeIdx = m < 0.5 ? i1 : i2;
+      for (let k = 0; k < 3; k++) {
+        state.curPrimary[k] = lerp(a.primary[k], b.primary[k], m);
+        state.curSecondary[k] = lerp(a.secondary[k], b.secondary[k], m);
+        state.curHighlight[k] = lerp(a.highlight[k], b.highlight[k], m);
+        state.curBgTop[k] = lerp(a.bgTop[k], b.bgTop[k], m);
+        state.curBgBot[k] = lerp(a.bgBottom[k], b.bgBottom[k], m);
+      }
+      const act = m < 0.5 ? a : b;
+      document.documentElement.style.setProperty('--accent', act.accent);
+      document.documentElement.style.setProperty('--title-glow-1', act.glow1);
+      document.documentElement.style.setProperty('--title-glow-2', act.glow2);
+    },
+    setGalaxy(v) { state.galaxyTarget = v; state.galaxyMix = v; },
+    setCamera(yaw, pitch, dist) {
+      state.camYaw = state.targetYaw = yaw;
+      state.camPitch = state.targetPitch = pitch;
+      state.camDist = state.targetDist = dist;
+    },
+    setPhotos(arr) { state.photos = arr || []; rebuildPhotoCards(); },
     setClean(flag) { document.body.classList.toggle('clean-mode', !!flag); },
-    setTitle(t, sub) { state.title = t; state.subtitle = sub || ''; applyTitleConfig(); renderFrame(state.time); },
+    setTitle(t, sub) { state.title = t; state.subtitle = sub || ''; applyTitleConfig(); },
+    renderNow() {
+      // Bypass single-theme snap in renderFrame when blended manually
+      const savedManual = state.manualTime;
+      state.manualTime = true;
+      const p0 = [...state.curPrimary], s0 = [...state.curSecondary], h0 = [...state.curHighlight], bt0 = [...state.curBgTop], bb0 = [...state.curBgBot];
+      renderFrame(state.time);
+      state.manualTime = savedManual;
+    },
     replay: replayOpening
   };
 
